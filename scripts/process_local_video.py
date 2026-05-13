@@ -24,10 +24,13 @@ def main():
     parser.add_argument(
         "--prompt", default=DEFAULT_PROMPT, help="Style prompt for processing"
     )
-    parser.add_argument("--int8", action="store_true", help="Enable int8 quantization")
+    qgroup = parser.add_mutually_exclusive_group()
+    qgroup.add_argument("--int8", action="store_true", help="Enable int8 quantization")
+    qgroup.add_argument("--nf4", action="store_true", help="Enable bnb NF4 4-bit quantization")
+    parser.add_argument("--no-display", action="store_true", help="Skip cv2.imshow (headless)")
     args = parser.parse_args()
 
-    config_path = "configs/stream_processor_config.json"
+    config_path = "configs/config_nf4.json" if args.nf4 else "configs/stream_processor_config.json"
 
     stream_processor = StreamProcessor(config_path)
     input_tensor = stream_processor.get_input_tensor()
@@ -35,6 +38,8 @@ def main():
 
     if args.int8:
         stream_processor.enable_quantization()
+    if args.nf4:
+        stream_processor.enable_nf4_quantization()
     stream_processor.start()
     stream_processor.set_prompt(args.prompt)
 
@@ -70,15 +75,16 @@ def main():
         out.write(processed_frame)
         progress.update(1)
 
-        cv2.imshow("Processed Stream", processed_frame)
-
-        if cv2.waitKey(1000 // fps) & 0xFF == ord("q"):
-            break
+        if not args.no_display:
+            cv2.imshow("Processed Stream", processed_frame)
+            if cv2.waitKey(1000 // fps) & 0xFF == ord("q"):
+                break
 
     progress.close()
     cap.release()
     out.release()
-    cv2.destroyAllWindows()
+    if not args.no_display:
+        cv2.destroyAllWindows()
     stream_processor.stop()
 
 

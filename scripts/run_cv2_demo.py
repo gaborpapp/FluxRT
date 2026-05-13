@@ -8,10 +8,12 @@ import time
 
 def main():
     parser = argparse.ArgumentParser(description="Run FluxRT cv2 demo.")
-    parser.add_argument("--int8", action="store_true", help="Enable int8 quantization")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--int8", action="store_true", help="Enable int8 quantization")
+    group.add_argument("--nf4", action="store_true", help="Enable bnb NF4 4-bit quantization")
     args = parser.parse_args()
 
-    config_path = "configs/stream_processor_config.json"
+    config_path = "configs/config_nf4.json" if args.nf4 else "configs/stream_processor_config.json"
 
     stream_processor = StreamProcessor(config_path)
     input_tensor = stream_processor.get_input_tensor()
@@ -19,6 +21,8 @@ def main():
 
     if args.int8:
         stream_processor.enable_quantization()
+    if args.nf4:
+        stream_processor.enable_nf4_quantization()
     stream_processor.start()
     stream_processor.set_prompt(
         "Turn this image into cyberpunk night, red and blue neon lamps, cinematic lighting, bokeh"

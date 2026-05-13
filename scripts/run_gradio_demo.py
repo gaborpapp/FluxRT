@@ -15,6 +15,7 @@ input_tensor = None
 output_tensor = None
 resolution = None
 use_int8 = False
+use_nf4 = False
 
 processor_lock = threading.Lock()
 current_video_id = 0
@@ -33,6 +34,8 @@ def get_processor():
         stream_processor = StreamProcessor("configs/config_with_reference.json")
         if use_int8:
             stream_processor.enable_quantization()
+        if use_nf4:
+            stream_processor.enable_nf4_quantization()
         stream_processor.start()
         stream_processor.set_prompt(default_prompt)
 
@@ -150,11 +153,14 @@ def process_webcam(frame):
 
 
 def main():
-    global use_int8
+    global use_int8, use_nf4
     parser = argparse.ArgumentParser(description="Run FluxRT Gradio demo.")
-    parser.add_argument("--int8", action="store_true", help="Enable int8 quantization")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--int8", action="store_true", help="Enable int8 quantization")
+    group.add_argument("--nf4", action="store_true", help="Enable bnb NF4 4-bit quantization")
     args, _ = parser.parse_known_args()
     use_int8 = args.int8
+    use_nf4 = args.nf4
 
     get_processor()
     use_reference_image = stream_processor.config.get("use_reference_image", False)

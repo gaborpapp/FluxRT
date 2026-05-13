@@ -117,6 +117,9 @@ class StreamProcessor:
     def enable_quantization(self) -> None:
         self.model_inference_subprocess.enable_quantization()
 
+    def enable_nf4_quantization(self) -> None:
+        self.model_inference_subprocess.config["enable_nf4_quantization"] = True
+
     def get_reserved_memory(self) -> int:
         """Returns reserved GPU memory in MB."""
         return self.model_inference_subprocess.memory_reserved.value

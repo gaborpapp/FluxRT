@@ -128,6 +128,52 @@ class ModelInferenceSubprocess:
             f"{int8_models_path}/tokenizer", local_files_only=True
         )
 
+    def load_nf4_models(self):
+        # bitsandbytes is an optional dependency only required for the NF4 path.
+        import bitsandbytes  # noqa: F401  (early-fail if missing)
+        from diffusers import BitsAndBytesConfig as DiffusersBnbConfig
+        from transformers import BitsAndBytesConfig as TransformersBnbConfig
+
+        device = self.device
+        compute_dtype = torch.bfloat16
+        models_path = self.config["models_path"]
+
+        diffusers_bnb = DiffusersBnbConfig(
+            load_in_4bit=True,
+            bnb_4bit_quant_type="nf4",
+            bnb_4bit_compute_dtype=compute_dtype,
+            bnb_4bit_use_double_quant=True,
+        )
+        transformers_bnb = TransformersBnbConfig(
+            load_in_4bit=True,
+            bnb_4bit_quant_type="nf4",
+            bnb_4bit_compute_dtype=compute_dtype,
+            bnb_4bit_use_double_quant=True,
+        )
+
+        self.scheduler = FlowMatchEulerDiscreteScheduler.from_pretrained(
+            f"{models_path}/scheduler", local_files_only=True, device=device
+        )
+        self.transformer = Flux2Transformer2DModel.from_pretrained(
+            f"{models_path}/transformer",
+            local_files_only=True,
+            quantization_config=diffusers_bnb,
+            torch_dtype=compute_dtype,
+        )
+        self.vae = AutoencoderKLFlux2.from_pretrained(
+            f"{models_path}/vae", local_files_only=True, device=device
+        ).to(device, compute_dtype)
+        self.text_encoder = Qwen3ForCausalLM.from_pretrained(
+            f"{models_path}/text_encoder",
+            local_files_only=True,
+            quantization_config=transformers_bnb,
+            torch_dtype=compute_dtype,
+            device_map={"": 0},
+        )
+        self.tokenizer = Qwen2TokenizerFast.from_pretrained(
+            f"{models_path}/tokenizer", local_files_only=True, device=device
+        )
+
     def load_models(self):
         self.interpolation_model = IFNet()
         self.interpolation_model.load_state_dict(
@@ -136,12 +182,21 @@ class ModelInferenceSubprocess:
         self.interpolation_model.to("cuda", dtype=torch.float16)
         self.interpolation_model.eval()
 
-        if self.config.get("enable_int8_quantization", False):
+        nf4 = self.config.get("enable_nf4_quantization", False)
+        int8 = self.config.get("enable_int8_quantization", False)
+        if nf4 and int8:
+            raise ValueError(
+                "enable_nf4_quantization and enable_int8_quantization are mutually exclusive."
+            )
+
+        if nf4:
+            self.load_nf4_models()
+        elif int8:
             self.load_quantized_models()
         else:
             self.load_models_without_quantization()
 
-        if self.config.get("compile_models", False):
+        if self.config.get("compile_models", False) and not nf4:
             self.transformer = torch.compile(
                 self.transformer,
             )
@@ -150,6 +205,10 @@ class ModelInferenceSubprocess:
             )
             self.interpolation_model = torch.compile(
                 self.interpolation_model,
+            )
+        elif self.config.get("compile_models", False) and nf4:
+            print(
+                "[fluxrt] NF4 path: skipping torch.compile (incompatible with Linear4bit)."
             )
 
         reference_image_seq_len = None
@@ -176,10 +235,18 @@ class ModelInferenceSubprocess:
             update_controller=self.update_controller,
             subprocess_config=self.config,
         )
-        self.pipe.to(self.device)
+        # NF4 modules are already on CUDA from load and cannot be re-`.to()`d.
+        # TODO Phase 2: gate enable_model_cpu_offload() here on enable_cpu_offload.
+        if not nf4:
+            self.pipe.to(self.device)
 
         if self.config.get("use_lora", False):
-            self.pipe.load_lora_weights(self.config.get("lora_weights_path", ""))
+            if nf4:
+                print(
+                    "[fluxrt] NF4 path: skipping LoRA load (unsupported in Phase 1)."
+                )
+            else:
+                self.pipe.load_lora_weights(self.config.get("lora_weights_path", ""))
 
     def update_prompt_embeds(self, prompt):
         self.prompt_embeds, text_ids = self.pipe.encode_prompt(
