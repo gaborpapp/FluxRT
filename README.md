@@ -237,6 +237,12 @@ python scripts/run_cv2_reference_demo.py
 python scripts/run_cv2_paint.py
 ```
 
+### Low VRAM Demo
+
+```bash
+PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True python scripts/run_gradio_demo.py --nf4
+```
+
 ### Process and Save Video
 This script also supports CLI
 
