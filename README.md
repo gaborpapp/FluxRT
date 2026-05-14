@@ -41,11 +41,11 @@ Example 2: interactive paint-style app with iterative image updates.
 
 ### System Requirements
 
-|           | Minimal (int8 only) | Recommended         |
-| --------- | ------------------- | ------------------- |
-| GPU       | NVIDIA RTX 4090     | NVIDIA RTX 5090     |
-| VRAM      | 20 GB               | 32 GB               |
-| RAM       | 16 GB               | 32 GB               |
+|           | Low-VRAM (`--nf4`, Linux only) | Minimal (`--int8`)  | Recommended         |
+| --------- | ------------------------------ | ------------------- | ------------------- |
+| GPU       | RTX 4090 Laptop / RTX 4080     | NVIDIA RTX 4090     | NVIDIA RTX 5090     |
+| VRAM      | 16 GB                          | 20 GB               | 32 GB               |
+| RAM       | 16 GB                          | 16 GB               | 32 GB               |
 
 
 # Quick Start
@@ -237,11 +237,20 @@ python scripts/run_cv2_reference_demo.py
 python scripts/run_cv2_paint.py
 ```
 
-### Low VRAM Demo
+### Low VRAM (4-bit NF4) Demo
+
+For 16 GB GPUs (RTX 4090 Laptop, RTX 4080, RTX 3080 Ti …) the `--int8` build is too tight and tends to OOM around 14 GB. The `--nf4` flag loads the FLUX.2 transformer and Qwen3 text encoder as **bitsandbytes NF4 (4-bit)** at startup, dropping peak VRAM to ~11–13 GB. No extra model download is needed — the existing BF16 `FLUX.2-klein-4B/` checkpoint is re-quantized in memory the first time you run.
 
 ```bash
 PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True python scripts/run_gradio_demo.py --nf4
 ```
+
+The `--nf4` flag is mutually exclusive with `--int8` and is accepted by `run_gradio_demo.py`, `run_cv2_demo.py`, and `process_local_video.py`. The `PYTORCH_CUDA_ALLOC_CONF` env var reduces allocator fragmentation and is recommended on tight-budget GPUs; it is optional otherwise.
+
+**Notes:**
+- **Linux only** — the bnb wheel is gated by a `platform_system == "Linux"` marker in `requirements.txt`. Windows users need to install bitsandbytes manually.
+- **Existing environments** built before NF4 landed will need `pip install bitsandbytes` once; fresh `install.sh` runs pick it up automatically.
+- **Performance** on RTX 4090 Laptop at 576×320: ~2.8 base FPS, ~11 FPS with RIFE x2 interpolation. `torch.compile` is disabled on the NF4 path (incompatible with `Linear4bit`), so expect lower throughput than `--int8` on cards where `--int8` fits.
 
 ### Process and Save Video
 This script also supports CLI
