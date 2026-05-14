@@ -11,7 +11,10 @@ import torch
 
 def main():
     parser = argparse.ArgumentParser(description="Run FluxRT benchmark.")
-    parser.add_argument("--int8", action="store_true", help="Enable int8 quantization")
+    qgroup = parser.add_mutually_exclusive_group()
+    qgroup.add_argument("--int8", action="store_true", help="Enable int8 quantization")
+    qgroup.add_argument("--nf4", action="store_true", help="Enable bnb NF4 4-bit quantization")
+    parser.add_argument("--no-display", action="store_true", help="Skip cv2.imshow (headless)")
     parser.add_argument(
         "--save",
         action="store_true",
@@ -27,6 +30,8 @@ def main():
 
     if args.int8:
         stream_processor.enable_quantization()
+    if args.nf4:
+        stream_processor.enable_nf4_quantization()
     stream_processor.start()
 
     resolution = stream_processor.get_resolution()
@@ -60,10 +65,11 @@ def main():
             sum_processing_time += processing_time
             sum_fps += fps
 
-            cv2.imshow("Processed Stream", processed_frame)
-            if cv2.waitKey(1000 // 25) & 0xFF == ord("q"):
-                aborted = True
-                break
+            if not args.no_display:
+                cv2.imshow("Processed Stream", processed_frame)
+                if cv2.waitKey(1000 // 25) & 0xFF == ord("q"):
+                    aborted = True
+                    break
         results.append((dynamic_area, sum_processing_time / c, sum_fps / c))
         if aborted:
             break
@@ -76,9 +82,10 @@ def main():
     stream_processor.set_prompt("Repeat the image")
     for _ in range(100):
         processed_frame = output_tensor.to_numpy()
-        cv2.imshow("Processed Stream", processed_frame)
-        if cv2.waitKey(1000 // 25) & 0xFF == ord("q"):
-            break
+        if not args.no_display:
+            cv2.imshow("Processed Stream", processed_frame)
+            if cv2.waitKey(1000 // 25) & 0xFF == ord("q"):
+                break
     frame[:, : resolution["width"] // 2 + 16, :] = 255
     start = time.time()
     input_tensor.copy_from(frame)
@@ -87,15 +94,17 @@ def main():
         processed_frame = output_tensor.to_numpy()
         if np.any(processed_frame[:, resolution["width"] // 2 + 4 :, :] > 240):
             break
-        cv2.imshow("Processed Stream", processed_frame)
-        if cv2.waitKey(1) & 0xFF == ord("q"):
-            break
+        if not args.no_display:
+            cv2.imshow("Processed Stream", processed_frame)
+            if cv2.waitKey(1) & 0xFF == ord("q"):
+                break
         if time.time() - start > 10:
             latency_measured = False
             break
     end_to_end_latency = time.time() - start
 
-    cv2.destroyAllWindows()
+    if not args.no_display:
+        cv2.destroyAllWindows()
     reserved_memory = stream_processor.get_reserved_memory() / 1024
     stream_processor.stop()
 
@@ -109,6 +118,8 @@ def main():
 
     if args.int8:
         lines.append("> **Quantization:** int8 enabled via `--int8` flag\n")
+    if args.nf4:
+        lines.append("> **Quantization:** NF4 (bitsandbytes 4-bit) enabled via `--nf4` flag. `torch.compile` is disabled on this path.\n")
 
     lines.append("## Hardware Information\n")
     hardware_info = scan_hardware()
